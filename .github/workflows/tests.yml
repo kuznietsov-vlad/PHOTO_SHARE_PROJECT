@@ -37,3 +37,16 @@ jobs:
           psql "postgresql://postgres:postgres@localhost:5432/photoshare_test" -c "DROP SCHEMA public CASCADE" -c "CREATE SCHEMA public"
           alembic upgrade head
           alembic check
+          alembic downgrade base
+          alembic upgrade head
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env
+      - run: docker compose up --build --detach
+      - name: Wait for API
+        run: curl --fail --retry 15 --retry-delay 2 --retry-all-errors http://localhost:8000/api/healthchecker
+      - if: failure()
+        run: docker compose logs
