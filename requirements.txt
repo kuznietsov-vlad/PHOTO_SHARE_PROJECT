@@ -12,4 +12,4 @@ cloudinary
 qrcode[pil]
 pytest
 pytest-cov
-httpx
+httpx2
