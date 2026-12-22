@@ -2,7 +2,11 @@ name: tests
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -50,3 +54,45 @@ jobs:
         run: curl --fail --retry 15 --retry-delay 2 --retry-all-errors http://localhost:8000/api/healthchecker
       - if: failure()
         run: docker compose logs
+
+  docker-prod:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: docker-compose.prod.yml
+      DOMAIN: localhost
+      POSTGRES_PASSWORD: ci
+      SECRET_KEY: ci-secret-key-ci-secret-key-ci-secret-key
+      CLOUDINARY_NAME: ci
+      CLOUDINARY_API_KEY: ci
+      CLOUDINARY_API_SECRET: ci
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach
+      - name: Wait for API over https
+        run: curl --insecure --fail --retry 15 --retry-delay 2 --retry-all-errors https://localhost/api/healthchecker
+      - name: Backup and restore
+        run: |
+          ./scripts/backup.sh
+          docker compose exec -T db pg_restore -U photoshare -d photoshare --clean --if-exists --exit-on-error < "$(ls ~/backups/*.dump)"
+          curl --insecure --fail https://localhost/api/healthchecker
+      - if: failure()
+        run: docker compose logs
+
+  deploy:
+    # вмикається змінною DEPLOY_ENABLED=true в налаштуваннях репозиторію
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    needs: [test, docker, docker-prod]
+    runs-on: ubuntu-latest
+    concurrency: deploy
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes "$SSH_TARGET" ./photoshare/scripts/deploy.sh
