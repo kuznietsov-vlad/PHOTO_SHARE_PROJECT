@@ -148,4 +148,6 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_blacklisted_tokens_token'), table_name='blacklisted_tokens')
     op.drop_index(op.f('ix_blacklisted_tokens_id'), table_name='blacklisted_tokens')
     op.drop_table('blacklisted_tokens')
+    # тип не видаляється разом з таблицею, без цього повторний upgrade падає
+    sa.Enum(name='role_enum').drop(op.get_bind(), checkfirst=True)
     # ### end Alembic commands ###
