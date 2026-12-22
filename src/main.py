@@ -1,6 +1,7 @@
 import logging
 
 from fastapi import Depends, FastAPI, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -10,17 +11,37 @@ from src.routes import auth, comments, photos, ratings, users
 
 logger = logging.getLogger(__name__)
 
+TAGS = [
+    {"name": "Auth", "description": "Реєстрація, вхід, оновлення токенів і вихід"},
+    {"name": "Users", "description": "Профілі, бан і ролі"},
+    {"name": "Photos", "description": "Фото, теги, пошук, трансформації та QR-коди"},
+    {"name": "Comments", "description": "Коментарі під фото"},
+    {"name": "Ratings", "description": "Оцінки від 1 до 5"},
+    {"name": "System", "description": "Перевірка стану сервісу"},
+]
+
+
+class ErrorSchema(BaseModel):
+    detail: str
+
+
+# помилки, які можуть повернути майже всі маршрути, щоб їх було видно у Swagger
+ERRORS = {
+    401: {"model": ErrorSchema, "description": "Немає токена або він недійсний"},
+    403: {"model": ErrorSchema, "description": "Не вистачає прав"},
+    404: {"model": ErrorSchema, "description": "Не знайдено"},
+}
+
 app = FastAPI(
+    openapi_tags=TAGS,
     title="PhotoShare API",
     description="REST API для завантаження, трансформації, коментування та оцінювання світлин.",
     version="1.0.0",
 )
 
-app.include_router(auth.router)
-app.include_router(users.router)
-app.include_router(photos.router)
-app.include_router(comments.router)
-app.include_router(ratings.router)
+
+for module in (auth, users, photos, comments, ratings):
+    app.include_router(module.router, responses=ERRORS)
 
 
 @app.get("/api/healthchecker", tags=["System"])
