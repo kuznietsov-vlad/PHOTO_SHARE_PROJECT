@@ -14,6 +14,9 @@ from src.database.models import RoleEnum, User
 from src.repository import users as repo_users
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+optional_oauth2_scheme = OAuth2PasswordBearer(
+    tokenUrl="/api/auth/login", auto_error=False
+)
 
 
 class AuthService:
@@ -134,6 +137,14 @@ def get_current_user(
         )
 
     return user
+
+
+def get_optional_user(
+    token: str | None = Depends(optional_oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Для відкритих маршрутів, де права залежать від того, хто зайшов."""
+    return get_current_user(token, db) if token else None
 
 
 class RoleChecker:

@@ -10,6 +10,7 @@ bcrypt
 python-multipart
 cloudinary
 qrcode[pil]
+pillow
 pytest
 pytest-cov
 httpx2

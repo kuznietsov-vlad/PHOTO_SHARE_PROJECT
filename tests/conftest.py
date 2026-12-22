@@ -1,3 +1,4 @@
+import io
 import os
 
 # змінні потрібні до імпорту src, інакше Settings не створиться
@@ -9,6 +10,7 @@ os.environ["CLOUDINARY_API_SECRET"] = "test"
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -16,6 +18,7 @@ from sqlalchemy.pool import StaticPool
 from src.database.db import Base, get_db
 from src.database.models import RoleEnum, User
 from src.main import app
+from src.services import images
 
 DB_URL = os.environ["DATABASE_URL"]
 
@@ -91,3 +94,49 @@ def headers(db, signup, login):
         token = login(username)["access_token"]
         result[username] = {"Authorization": f"Bearer {token}"}
     return result
+
+
+@pytest.fixture
+def storage(monkeypatch):
+    """Замість Cloudinary просто запам'ятовуємо public_id."""
+    files = []
+
+    def upload(file, public_id, **kwargs):
+        files.append(public_id)
+        return {
+            "secure_url": f"https://res.cloudinary.com/test/{public_id}.jpg",
+            "public_id": public_id,
+        }
+
+    monkeypatch.setattr(images.cloudinary.uploader, "upload", upload)
+    monkeypatch.setattr(
+        images.cloudinary.uploader, "destroy", lambda public_id, **kwargs: files.remove(public_id)
+    )
+    return files
+
+
+@pytest.fixture
+def make_image():
+    def _make_image(image_format="JPEG"):
+        buffer = io.BytesIO()
+        Image.new("RGB", (20, 20), "red").save(buffer, format=image_format)
+        return buffer.getvalue()
+
+    return _make_image
+
+
+@pytest.fixture
+def upload(client, headers, storage, make_image):
+    """Завантажує фото і повертає відповідь у JSON."""
+
+    def _upload(username="vlad", description="Захід сонця", tags="море, літо"):
+        response = client.post(
+            "/api/photos",
+            files={"file": ("photo.jpg", make_image(), "image/jpeg")},
+            data={"description": description, "tags": tags},
+            headers=headers[username],
+        )
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    return _upload
