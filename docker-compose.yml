@@ -11,6 +11,8 @@ services:
       - "${POSTGRES_PORT:-5488}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - photoshare
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -30,6 +32,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - photoshare
+
+networks:
+  photoshare:
 
 volumes:
   postgres_data:
