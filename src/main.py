@@ -6,7 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from src.database.db import get_db
-from src.routes import auth, photos, users
+from src.routes import auth, comments, photos, users
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +19,7 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(photos.router)
+app.include_router(comments.router)
 
 
 @app.get("/api/healthchecker", tags=["System"])

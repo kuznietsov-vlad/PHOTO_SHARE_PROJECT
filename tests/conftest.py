@@ -18,7 +18,11 @@ from sqlalchemy.pool import StaticPool
 from src.database.db import Base, get_db
 from src.database.models import RoleEnum, User
 from src.main import app
-from src.services import images
+from src.services import auth, images
+
+# з меншою кількістю раундів bcrypt тести йдуть у рази швидше
+_gensalt = auth.bcrypt.gensalt
+auth.bcrypt.gensalt = lambda: _gensalt(rounds=4)
 
 DB_URL = os.environ["DATABASE_URL"]
 
