@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.database.db import get_db
@@ -64,7 +65,14 @@ def update_own_profile(
                 detail="Account with this username already exists",
             )
 
-    updated_user = repo_users.update_user_profile(current_user, body, db)
+    try:
+        updated_user = repo_users.update_user_profile(current_user, body, db)
+    except IntegrityError as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Account with this username already exists",
+        ) from e
     return _build_me_response(updated_user, db)
 
 

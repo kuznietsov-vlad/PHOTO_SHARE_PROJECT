@@ -1,13 +1,13 @@
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.database.db import get_db
 from src.database.models import RoleEnum, User
 from src.repository import users as repo_users
 from src.schemas.auth import (
+    LogoutRequest,
     MessageSchema,
     RefreshTokenRequest,
     TokenSchema,
@@ -39,7 +39,15 @@ def signup(body: UserSignupSchema, db: Session = Depends(get_db)):
 
     role = RoleEnum.admin if repo_users.count_users(db) == 0 else RoleEnum.user
     hashed_password = auth_service.get_password_hash(body.password)
-    return repo_users.create_user(body, hashed_password, role, db)
+    try:
+        return repo_users.create_user(body, hashed_password, role, db)
+    except IntegrityError as e:
+        # хтось встиг зайняти ці дані між перевіркою і записом
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Account with this username or email already exists",
+        ) from e
 
 
 @router.post(
@@ -95,6 +103,13 @@ def refresh_token(body: RefreshTokenRequest, db: Session = Depends(get_db)):
             detail="User account is inactive",
         )
 
+    expires_at = auth_service.get_expiration(body.refresh_token)
+    if not repo_users.add_token_to_blacklist(body.refresh_token, expires_at, db):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has been revoked",
+        )
+
     token_data = {"sub": user.email, "role": user.role.value}
     new_access = auth_service.create_access_token(data=token_data)
     new_refresh = auth_service.create_refresh_token(data=token_data)
@@ -104,15 +119,26 @@ def refresh_token(body: RefreshTokenRequest, db: Session = Depends(get_db)):
 @router.post(
     "/logout",
     response_model=MessageSchema,
-    summary="Вихід із системи (додає поточний access-токен у чорний список)",
+    summary="Вихід із системи (блокує access-токен і, якщо переданий, refresh)",
 )
 def logout(
+    body: LogoutRequest | None = None,
     token: str = Depends(oauth2_scheme),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    payload = auth_service.decode_token(token)
-    exp_timestamp = payload.get("exp")
-    expires_at = datetime.fromtimestamp(exp_timestamp, tz=timezone.utc)
-    repo_users.add_token_to_blacklist(token, expires_at, db)
-    return MessageSchema(message=f"User '{current_user.username}' successfully logged out")
+    message = f"User '{current_user.username}' successfully logged out"
+
+    if body and body.refresh_token:
+        email = auth_service.decode_refresh_token(body.refresh_token)
+        if email != current_user.email:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Refresh token belongs to another user",
+            )
+        repo_users.add_token_to_blacklist(
+            body.refresh_token, auth_service.get_expiration(body.refresh_token), db
+        )
+
+    repo_users.add_token_to_blacklist(token, auth_service.get_expiration(token), db)
+    return MessageSchema(message=message)

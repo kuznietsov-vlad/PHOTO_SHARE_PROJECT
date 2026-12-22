@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -21,10 +22,10 @@ class AuthService:
         return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
 
     def verify_password(self, plain_password: str, hashed_password: str) -> bool:
-        return bcrypt.checkpw(
-            plain_password.encode("utf-8"),
-            hashed_password.encode("utf-8"),
-        )
+        password = plain_password.encode("utf-8")
+        if len(password) > 72:
+            return False
+        return bcrypt.checkpw(password, hashed_password.encode("utf-8"))
 
     def create_access_token(
         self,
@@ -38,7 +39,9 @@ class AuthService:
             if expires_delta
             else timedelta(minutes=settings.access_token_expire_minutes)
         )
-        to_encode.update({"iat": now, "exp": expire, "scope": "access_token"})
+        to_encode.update(
+            {"iat": now, "exp": expire, "scope": "access_token", "jti": uuid.uuid4().hex}
+        )
         return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
 
     def create_refresh_token(
@@ -53,7 +56,9 @@ class AuthService:
             if expires_delta
             else timedelta(days=settings.refresh_token_expire_days)
         )
-        to_encode.update({"iat": now, "exp": expire, "scope": "refresh_token"})
+        to_encode.update(
+            {"iat": now, "exp": expire, "scope": "refresh_token", "jti": uuid.uuid4().hex}
+        )
         return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
 
     def decode_token(self, token: str) -> dict:
@@ -69,6 +74,10 @@ class AuthService:
                 detail="Could not validate credentials",
                 headers={"WWW-Authenticate": "Bearer"},
             ) from e
+
+    def get_expiration(self, token: str) -> datetime:
+        payload = self.decode_token(token)
+        return datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
 
     def decode_refresh_token(self, refresh_token: str) -> str:
         payload = self.decode_token(refresh_token)

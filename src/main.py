@@ -1,9 +1,14 @@
+import logging
+
 from fastapi import Depends, FastAPI, HTTPException, status
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from src.database.db import get_db
 from src.routes import auth, users
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="PhotoShare API",
@@ -18,15 +23,11 @@ app.include_router(users.router)
 @app.get("/api/healthchecker", tags=["System"])
 def healthchecker(db: Session = Depends(get_db)):
     try:
-        result = db.execute(text("SELECT 1")).fetchone()
-        if result is None:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Database is not configured correctly",
-            )
-        return {"message": "PhotoShare API is running and connected to PostgreSQL"}
-    except Exception as e:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as e:
+        logger.exception("Database is unavailable")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error connecting to the database: {e}",
-        )
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is unavailable",
+        ) from e
+    return {"message": "PhotoShare API is running and connected to PostgreSQL"}

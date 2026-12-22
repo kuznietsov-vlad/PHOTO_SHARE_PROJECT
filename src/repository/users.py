@@ -1,6 +1,8 @@
-from datetime import datetime
+import hashlib
+from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.database.models import BlacklistedToken, Photo, RoleEnum, User
@@ -9,7 +11,7 @@ from src.schemas.users import UserUpdateMeSchema
 
 
 def get_user_by_email(email: str, db: Session) -> User | None:
-    return db.scalar(select(User).where(User.email == email))
+    return db.scalar(select(User).where(User.email == email.lower()))
 
 
 def get_user_by_username(username: str, db: Session) -> User | None:
@@ -74,20 +76,28 @@ def update_user_role(user: User, role: RoleEnum, db: Session) -> User:
     return user
 
 
-def add_token_to_blacklist(
-    token: str,
-    expires_at: datetime,
-    db: Session,
-) -> BlacklistedToken:
-    blacklisted = BlacklistedToken(token=token, expires_at=expires_at)
-    db.add(blacklisted)
-    db.commit()
-    db.refresh(blacklisted)
-    return blacklisted
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def add_token_to_blacklist(token: str, expires_at: datetime, db: Session) -> bool:
+    """Повертає False, якщо токен уже був у чорному списку."""
+    db.execute(
+        delete(BlacklistedToken).where(
+            BlacklistedToken.expires_at < datetime.now(timezone.utc)
+        )
+    )
+    db.add(BlacklistedToken(token=_hash_token(token), expires_at=expires_at))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return False
+    return True
 
 
 def is_token_blacklisted(token: str, db: Session) -> bool:
     existing = db.scalar(
-        select(BlacklistedToken).where(BlacklistedToken.token == token)
+        select(BlacklistedToken).where(BlacklistedToken.token == _hash_token(token))
     )
     return existing is not None
