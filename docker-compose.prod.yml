@@ -1,0 +1,58 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: photoshare
+      POSTGRES_USER: photoshare
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?не вказано}
+    # порт назовні не відкритий, базу бачить тільки api
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U photoshare -d photoshare"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg2://photoshare:${POSTGRES_PASSWORD}@db:5432/photoshare
+      SECRET_KEY: ${SECRET_KEY:?не вказано}
+      CLOUDINARY_NAME: ${CLOUDINARY_NAME:?не вказано}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:?не вказано}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:?не вказано}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+      - web
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?не вказано}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - api
+    networks:
+      - web
+
+networks:
+  backend:
+  web:
+
+volumes:
+  postgres_data:
+  caddy_data:
