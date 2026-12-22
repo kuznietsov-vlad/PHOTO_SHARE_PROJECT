@@ -30,6 +30,10 @@ alembic upgrade head
 uvicorn src.main:app --reload
 ```
 
+## Деплой
+
+Як підняти проєкт на сервері з HTTPS, описано в [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Перші кроки
 
 1. Зареєструватися через `POST /api/auth/signup`. Перший користувач стає admin.
